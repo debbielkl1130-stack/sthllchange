@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lenticular Viewing Plugin — Wedding ↔ Funeral</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "Noto Sans TC", monospace;
+      --font-serif: "Newsreader", Georgia, "Noto Serif TC", serif;
+      --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Noto Sans TC", sans-serif;
+
+      --paper: #F2F0EC;
+      --mat: #FBFAF8;
+      --placeholder: #EDEAE4;
+      --ink: #171614;
+      --muted: #5A5855;
+      --hairline: #C9C6C0;
+      --divider: #E2DFD8;
+
+      --red-cord: #9E3B36;
+      --grey-cord: #6E6E6C;
+      --warm-paper: #F4EDE3;
+      --cool-haze: #AEB6BE;
+      --cool-paper: #E7E9EB;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-serif);
+      font-size: 16px;
+      line-height: 1.65;
+    }
+
+    .plugin-wrap {
+      max-width: 880px;
+      margin: 0 auto;
+    }
+
+    /* Lenticular Module — Warm Pole Default */
+    .lenticular-module {
+      --pole-stroke: var(--red-cord);
+      --pole-ground: var(--warm-paper);
+      --pole-border: var(--red-cord);
+      background: var(--pole-ground);
+      border: 1px solid var(--pole-border);
+      padding: 12px;
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    /* Cool Pole Flip (> 50% toward funeral side) */
+    .lenticular-module[data-pole="funeral"] {
+      --pole-stroke: var(--grey-cord);
+      --pole-ground: var(--cool-paper);
+      --pole-border: var(--grey-cord);
+    }
+
+    .lenticular-viewport {
+      position: relative;
+      width: 100%;
+      height: 520px;
+      overflow: hidden;
+      background: var(--placeholder);
+      border: 1px solid var(--hairline);
+      cursor: ew-resize;
+      user-select: none;
+      touch-action: pan-y;
+    }
+
+    @media (max-width: 699px) {
+      .lenticular-viewport {
+        height: 360px;
+      }
+    }
+
+    .lenticular-strips {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      width: 100%;
+      height: 100%;
+    }
+
+    @media (max-width: 699px) {
+      .lenticular-strips {
+        grid-template-columns: repeat(5, 1fr);
+      }
+    }
+
+    .lenticular-strip {
+      position: relative;
+      overflow: hidden;
+      height: 100%;
+      border-right: 1px solid rgba(23, 22, 20, 0.08);
+    }
+
+    .lenticular-strip:last-child {
+      border-right: none;
+    }
+
+    .lenticular-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .lenticular-layer--funeral {
+      z-index: 1;
+    }
+
+    .lenticular-layer--wedding {
+      z-index: 2;
+      will-change: clip-path, transform;
+    }
+
+    .lenticular-layer img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* SVG Annotation Overlay */
+    .lenticular-annotations {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 3;
+      pointer-events: none;
+      color: var(--pole-stroke);
+    }
+
+    .lenticular-annotations[hidden] {
+      display: none;
+    }
+
+    .anno-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      fill: currentColor;
+    }
+
+    /* Controls Bar */
+    .lenticular-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .lenticular-control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .lenticular-range-wrap {
+      position: relative;
+      width: 100%;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+    }
+
+    input[type="range"].lenticular-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 44px;
+      margin: 0;
+      background: transparent;
+      cursor: ew-resize;
+    }
+
+    input[type="range"].lenticular-range::-webkit-slider-runnable-track {
+      height: 2px;
+      background: var(--hairline);
+    }
+
+    input[type="range"].lenticular-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: transparent;
+      border: none;
+      position: relative;
+    }
+
+    /* Visual 16px core inside 44px touch target */
+    input[type="range"].lenticular-range::-webkit-slider-thumb {
+      background-image: radial-gradient(circle, var(--pole-stroke) 7px, transparent 7.5px);
+    }
+
+    input[type="range"].lenticular-range::-moz-range-track {
+      height: 2px;
+      background: var(--hairline);
+    }
+
+    input[type="range"].lenticular-range::-moz-range-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--pole-stroke) 7px, transparent 7.5px);
+      border: none;
+    }
+
+    .lenticular-range-label,
+    .lenticular-toggle-label,
+    .lenticular-pole-readout {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      color: var(--ink);
+    }
+
+    .lenticular-toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+
+    .lenticular-toggle-label input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--pole-stroke);
+      cursor: pointer;
+    }
+
+    .lenticular-pole-readout {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .lenticular-caption {
+      margin: 10px 0 0;
+      font-family: var(--font-serif);
+      font-size: 16px;
+      line-height: 1.65;
+      color: var(--ink);
+    }
+
+    /* Static Fallback Beneath */
+    .lenticular-fallback {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--divider);
+    }
+
+    .lenticular-thumbs {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .lenticular-thumb {
+      width: 160px;
+      height: auto;
+      display: block;
+      border: 1px solid var(--hairline);
+      background: var(--mat);
+    }
+
+    .lenticular-thumb-caption {
+      margin: 8px 0 0;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    /* Focus Ring Parity */
+    :focus-visible {
+      outline: 2px solid #171614;
+      outline-offset: 2px;
+    }
+
+    /* Reduced Motion */
+    @media (prefers-reduced-motion: reduce) {
+      .lenticular-module,
+      .lenticular-layer--wedding {
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="plugin-wrap">
+    <section
+      class="lenticular-module"
+      id="lenticular-plugin"
+      data-pole="wedding"
+      aria-label="Lenticular transition module"
+    >
+      <div class="lenticular-viewport" id="lenticular-viewport">
+        <div class="lenticular-strips" id="lenticular-strips" aria-hidden="true"></div>
+
+        <svg
+          class="lenticular-annotations"
+          id="lenticular-annotations"
+          viewBox="0 0 1000 600"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="Spatial composition annotations: vanishing point, proscenium framing, and symmetric seating"
+        >
+          <!-- Center Vanishing Point -->
+          <circle cx="500" cy="300" r="26" fill="none" stroke="currentColor" stroke-width="1" />
+          <line x1="478" y1="300" x2="522" y2="300" stroke="currentColor" stroke-width="1" />
+          <line x1="500" y1="278" x2="500" y2="322" stroke="currentColor" stroke-width="1" />
+          <text x="514" y="286" class="anno-label">VANISHING POINT</text>
+
+          <!-- Top-Left & Top-Right Proscenium Brackets -->
+          <polyline points="24,84 24,24 110,24" fill="none" stroke="currentColor" stroke-width="1" />
+          <polyline points="976,84 976,24 890,24" fill="none" stroke="currentColor" stroke-width="1" />
+          <text x="120" y="34" class="anno-label">PROSCENIUM</text>
+
+          <!-- Bottom-Left & Bottom-Right Symmetric Seating Brackets -->
+          <polyline points="24,516 24,576 110,576" fill="none" stroke="currentColor" stroke-width="1" />
+          <polyline points="976,516 976,576 890,576" fill="none" stroke="currentColor" stroke-width="1" />
+          <text x="120" y="572" class="anno-label">SYMMETRIC SEATING</text>
+        </svg>
+      </div>
+
+      <div class="lenticular-controls">
+        <div class="lenticular-control-row">
+          <label for="lenticular-range" class="lenticular-range-label">
+            Lenticular viewing angle — wedding ↔ funeral
+          </label>
+          <span class="lenticular-pole-readout" id="lenticular-readout">
+            ANGLE 0% · WEDDING POLE
+          </span>
+        </div>
+
+        <div class="lenticular-range-wrap">
+          <input
+            type="range"
+            id="lenticular-range"
+            class="lenticular-range"
+            min="0"
+            max="100"
+            value="0"
+            aria-label="Lenticular viewing angle — wedding ↔ funeral"
+          />
+        </div>
+
+        <div class="lenticular-control-row">
+          <label class="lenticular-toggle-label">
+            <input type="checkbox" id="lenticular-anno-toggle" checked />
+            <span>Annotations on / off</span>
+          </label>
+        </div>
+      </div>
+
+      <p class="lenticular-caption">
+        Move the viewing angle to toggle between the two ambiences on a single shared surface. Annotations mark the vanishing point, the proscenium framing and the symmetric seating that both scenes share.
+      </p>
+
+      <div class="lenticular-fallback">
+        <div class="lenticular-thumbs">
+          <img
+            src="https://a.lovart.ai/artifacts/user/sveLVOkBvF3rbzHJ.jpg"
+            alt="Final illustration of the wedding ambience, featuring a warm, soft-toned symmetrical aisle leading to a floral arch and bright windows."
+            class="lenticular-thumb"
+            loading="eager"
+            decoding="async"
+          />
+          <img
+            src="https://a.lovart.ai/artifacts/user/jOLni8gb0LCAvFt4.jpg"
+            alt="Final illustration of the funeral ambience, featuring a cool, muted grey symmetrical aisle leading to a wooden coffin, portrait, and candles."
+            class="lenticular-thumb"
+            loading="eager"
+            decoding="async"
+          />
+        </div>
+        <p class="lenticular-thumb-caption">
+          P-01 WEDDING AMBIENCE · P-02 FUNERAL AMBIENCE
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const WEDDING_SRC = "https://a.lovart.ai/artifacts/user/sveLVOkBvF3rbzHJ.jpg";
+      const FUNERAL_SRC = "https://a.lovart.ai/artifacts/user/jOLni8gb0LCAvFt4.jpg";
+      const WEDDING_ALT = "Final illustration of the wedding ambience, featuring a warm, soft-toned symmetrical aisle leading to a floral arch and bright windows.";
+      const FUNERAL_ALT = "Final illustration of the funeral ambience, featuring a cool, muted grey symmetrical aisle leading to a wooden coffin, portrait, and candles.";
+
+      const moduleEl = document.getElementById("lenticular-plugin");
+      const viewportEl = document.getElementById("lenticular-viewport");
+      const stripsEl = document.getElementById("lenticular-strips");
+      const rangeEl = document.getElementById("lenticular-range");
+      const toggleEl = document.getElementById("lenticular-anno-toggle");
+      const annoEl = document.getElementById("lenticular-annotations");
+      const readoutEl = document.getElementById("lenticular-readout");
+
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let stripCount = window.innerWidth < 700 ? 5 : 9;
+      let stripNodes = [];
+
+      function buildStrips() {
+        stripCount = window.innerWidth < 700 ? 5 : 9;
+        stripsEl.style.gridTemplateColumns = `repeat(${stripCount}, 1fr)`;
+        stripsEl.innerHTML = "";
+        stripNodes = [];
+
+        for (let i = 0; i < stripCount; i++) {
+          const strip = document.createElement("div");
+          strip.className = "lenticular-strip";
+
+          const funeralLayer = document.createElement("div");
+          funeralLayer.className = "lenticular-layer lenticular-layer--funeral";
+          const funeralImg = document.createElement("img");
+          funeralImg.src = FUNERAL_SRC;
+          funeralImg.alt = FUNERAL_ALT;
+          funeralImg.loading = "eager";
+          funeralImg.decoding = "async";
+          // Position full image inside strip column
+          funeralImg.style.width = `${stripCount * 100}%`;
+          funeralImg.style.maxWidth = "none";
+          funeralImg.style.marginLeft = `${-i * 100}%`;
+          funeralLayer.appendChild(funeralImg);
+
+          const weddingLayer = document.createElement("div");
+          weddingLayer.className = "lenticular-layer lenticular-layer--wedding";
+          const weddingImg = document.createElement("img");
+          weddingImg.src = WEDDING_SRC;
+          weddingImg.alt = WEDDING_ALT;
+          weddingImg.loading = "eager";
+          weddingImg.decoding = "async";
+          weddingImg.style.width = `${stripCount * 100}%`;
+          weddingImg.style.maxWidth = "none";
+          weddingImg.style.marginLeft = `${-i * 100}%`;
+          weddingLayer.appendChild(weddingImg);
+
+          strip.appendChild(funeralLayer);
+          strip.appendChild(weddingLayer);
+          stripsEl.appendChild(strip);
+
+          stripNodes.push({ index: i, weddingLayer });
+        }
+      }
+
+      function applyAngle(rawValue) {
+        const val = Math.max(0, Math.min(100, Number(rawValue)));
+        rangeEl.value = String(val);
+
+        const isFuneralPole = val > 50;
+        moduleEl.dataset.pole = isFuneralPole ? "funeral" : "wedding";
+        readoutEl.textContent = `ANGLE ${Math.round(val)}% · ${isFuneralPole ? "FUNERAL POLE" : "WEDDING POLE"}`;
+
+        if (reducedMotion.matches) {
+          stripNodes.forEach(({ index, weddingLayer }) => {
+            const halfSplit = index < stripCount / 2 ? 0 : 100;
+            weddingLayer.style.transition = "none";
+            weddingLayer.style.clipPath = `inset(0 ${halfSplit}% 0 0)`;
+            weddingLayer.style.transform = "translateX(0)";
+          });
+          return;
+        }
+
+        // Staggered per-strip reveal (12-40ms between neighbours)
+        const baseProgress = val / 100;
+        stripNodes.forEach(({ index, weddingLayer }) => {
+          const staggerMs = index * 24;
+          const localProgress = Math.max(0, Math.min(1, (baseProgress * 1.25) - (index / stripCount) * 0.25));
+          const revealClipRight = Math.round(localProgress * 100);
+          const shiftPx = Math.round(localProgress * 18);
+
+          weddingLayer.style.transition = `clip-path 120ms ease-out ${staggerMs}ms, transform 120ms ease-out ${staggerMs}ms`;
+          weddingLayer.style.clipPath = `inset(0 ${revealClipRight}% 0 0)`;
+          weddingLayer.style.transform = `translateX(${shiftPx}px)`;
+        });
+      }
+
+      function scrubFromPointer(clientX) {
+        const rect = viewportEl.getBoundingClientRect();
+        if (!rect.width) return;
+        const ratio = (clientX - rect.left) / rect.width;
+        applyAngle(Math.round(ratio * 100));
+      }
+
+      let isDragging = false;
+      viewportEl.addEventListener("pointerdown", (e) => {
+        isDragging = true;
+        viewportEl.setPointerCapture(e.pointerId);
+        scrubFromPointer(e.clientX);
+      });
+
+      viewportEl.addEventListener("pointermove", (e) => {
+        if (!isDragging) return;
+        scrubFromPointer(e.clientX);
+      });
+
+      const stopDrag = () => { isDragging = false; };
+      viewportEl.addEventListener("pointerup", stopDrag);
+      viewportEl.addEventListener("pointercancel", stopDrag);
+
+      rangeEl.addEventListener("input", (e) => {
+        applyAngle(e.target.value);
+      });
+
+      toggleEl.addEventListener("change", (e) => {
+        annoEl.hidden = !e.target.checked;
+      });
+
+      window.addEventListener("resize", () => {
+        const nextCount = window.innerWidth < 700 ? 5 : 9;
+        if (nextCount !== stripCount) {
+          buildStrips();
+          applyAngle(rangeEl.value);
+        }
+      });
+
+      reducedMotion.addEventListener("change", () => {
+        applyAngle(rangeEl.value);
+      });
+
+      buildStrips();
+      applyAngle(0);
+    })();
+  </script>
+</body>
+</html>
